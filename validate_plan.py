@@ -15,6 +15,39 @@ def room_at(rooms, x, y):
     return None
 
 
+def shared_wall(a, b):
+    """Porte conseillée au milieu du mur commun de deux pièces, ou None."""
+    for left, right in ((a, b), (b, a)):
+        if abs(left["x"] + left["w"] - right["x"]) < EPS:
+            lo = max(left["y"], right["y"])
+            hi = min(left["y"] + left["d"], right["y"] + right["d"])
+            if hi - lo >= DOOR_W:
+                return {"x": right["x"], "y": round((lo + hi) / 2, 2), "wall": "vertical"}
+    for low, high in ((a, b), (b, a)):
+        if abs(low["y"] + low["d"] - high["y"]) < EPS:
+            lo = max(low["x"], high["x"])
+            hi = min(low["x"] + low["w"], high["x"] + high["w"])
+            if hi - lo >= DOOR_W:
+                return {"x": round((lo + hi) / 2, 2), "y": high["y"], "wall": "horizontal"}
+    return None
+
+
+def door_hint(a, b, doors):
+    """Phrase qui dit quoi faire pour relier les pièces a et b."""
+    wall = shared_wall(a, b)
+    if wall is None:
+        return (f"{a['name']} et {b['name']} n'ont pas de mur commun d'au moins {DOOR_W} m : "
+                f"déplace une des deux pièces pour qu'elles se touchent")
+    same_line = [d for d in doors if d["wall"] == wall["wall"] and (
+        abs(d["x"] - wall["x"]) < EPS if wall["wall"] == "vertical" else abs(d["y"] - wall["y"]) < EPS)]
+    if same_line:
+        point = [same_line[0]["x"], same_line[0]["y"]]
+        return f"la porte existe déjà ; fais passer camera_path par le point {point}"
+    point = [wall["x"], wall["y"]]
+    return (f"ajoute la porte {json.dumps(wall)} (mur commun de {a['name']} et {b['name']}) "
+            f"et fais passer camera_path par le point {point}")
+
+
 def validate(plan):
     errors = []
 
@@ -26,6 +59,7 @@ def validate(plan):
         return errors
 
     rooms = plan["rooms"]
+    by_name = {r["name"]: r for r in rooms if "name" in r}
 
     # 2. Pièces : champs, tailles positives, noms uniques
     names = set()
@@ -74,13 +108,18 @@ def validate(plan):
         return errors
     for i, (px, py) in enumerate(path):
         if room_at(rooms, px, py) is None:
-            errors.append(f"camera_path point {i} ({px}, {py}) : en dehors de toute pièce")
+            where = "; ".join(f"{r['name']} : x {r['x']} à {r['x'] + r['w']}, y {r['y']} à {r['y'] + r['d']}"
+                              for r in rooms)
+            errors.append(f"camera_path point {i} ({px}, {py}) : en dehors de toute pièce "
+                          f"(garde une marge de 0.3 m avec les murs). Pièces : {where}")
 
     # 6. Trajet de caméra : un changement de pièce doit passer par une porte
+    visited = set()
     for i in range(len(path) - 1):
         (x0, y0), (x1, y1) = path[i], path[i + 1]
         steps = max(1, int(math.hypot(x1 - x0, y1 - y0) / 0.05))
         prev = room_at(rooms, x0, y0)
+        visited.add(prev)
         for s in range(1, steps + 1):
             t = s / steps
             x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
@@ -89,8 +128,23 @@ def validate(plan):
                 near = any(math.hypot(x - d["x"], y - d["y"]) <= DOOR_W / 2 + 0.1
                            for d in plan["doors"])
                 if not near:
-                    errors.append(f"la caméra passe de {prev} à {cur} en ({x:.1f}, {y:.1f}) sans porte")
+                    errors.append(f"la caméra passe de {prev} à {cur} en ({x:.1f}, {y:.1f}) sans porte : "
+                                  + door_hint(by_name[prev], by_name[cur], plan["doors"]))
             prev = cur
+            visited.add(cur)
+
+    # 7. La caméra doit visiter toutes les pièces
+    for r in rooms:
+        if r["name"] not in visited:
+            cx, cy = round(r["x"] + r["w"] / 2, 2), round(r["y"] + r["d"] / 2, 2)
+            near = [n for n in rooms if n is not r and shared_wall(r, n)]
+            near.sort(key=lambda n: n["name"] not in visited)   # voisines déjà visitées d'abord
+            if near:
+                how = (door_hint(near[0], r, plan["doors"])
+                       + f", puis ajoute un point à l'intérieur de {r['name']}, par exemple [{cx}, {cy}]")
+            else:
+                how = f"aucune pièce voisine : {r['name']} doit toucher une autre pièce"
+            errors.append(f"la caméra ne visite jamais la pièce {r['name']} : {how}")
 
     return errors
 

@@ -6,3 +6,8 @@ still_*.png
 .venv/
 __pycache__/
 .pytest_cache/
+patch_step*.py
+plan_demo.json
+plan_generated.json
+walkthrough.mp4
+bad.json

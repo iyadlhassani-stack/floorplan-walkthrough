@@ -50,3 +50,22 @@ def test_validate_does_not_modify_plan(plan):
     before = copy.deepcopy(plan)
     validate(plan)
     assert plan == before
+
+
+def test_camera_skips_room(plan):
+    plan["camera_path"] = [[1, 2], [5, 2], [8, 2]]
+    assert any("ne visite jamais" in e for e in validate(plan))
+
+
+def test_error_tells_where_to_put_the_door(plan):
+    # une 5e pièce collée au-dessus du salon, que la caméra ne visite pas
+    plan["rooms"].append({"name": "bureau", "x": 0, "y": 7.5, "w": 3, "d": 3})
+    errors = validate(plan)
+    assert any("bureau" in e and '"wall": "horizontal"' in e and "[1.5, 7.5]" in e for e in errors)
+
+
+def test_following_the_hint_fixes_the_plan(plan):
+    plan["rooms"].append({"name": "bureau", "x": 0, "y": 7.5, "w": 3, "d": 3})
+    plan["doors"].append({"x": 1.5, "y": 7.5, "wall": "horizontal"})
+    plan["camera_path"] += [[1.5, 6], [1.5, 7.5], [1.5, 9]]
+    assert validate(plan) == []
