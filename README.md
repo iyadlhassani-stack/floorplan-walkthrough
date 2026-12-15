@@ -32,9 +32,6 @@ Set `BLENDER=/path/to/blender` if Blender is not in `/Applications`.
 
 Everything is described in `plan.json`: rooms (`x`, `y`, `w`, `d` in meters), doors, and the camera path. Change the numbers, run `./run.sh` again.
 
-## Credits
-
-Inspired by a workflow shared by [@benmouad.ai](https://www.instagram.com/benmouad.ai/) (floor plan to 3D house to video using Claude, Blender and Higgsfield). This repo is a free, scripted and reproducible version of the 3D and camera part.
 
 ## Ideas for next steps
 
