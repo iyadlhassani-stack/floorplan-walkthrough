@@ -3,6 +3,7 @@
 set -e
 BLENDER="${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}"
 
+python3 validate_plan.py plan.json
 $BLENDER --background --python build_house.py
 $BLENDER --background --python doors.py
 $BLENDER --background --python add_camera.py
