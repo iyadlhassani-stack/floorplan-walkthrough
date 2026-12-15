@@ -1,0 +1,17 @@
+{
+  "name": "demo-house",
+  "wall_height": 2.7,
+  "wall_thickness": 0.15,
+  "rooms": [
+    {"name": "living",  "x": 0, "y": 0, "w": 6, "d": 4},
+    {"name": "kitchen", "x": 6, "y": 0, "w": 4, "d": 4},
+    {"name": "bedroom", "x": 0, "y": 4, "w": 5, "d": 3.5},
+    {"name": "terrace", "x": 5, "y": 4, "w": 5, "d": 3.5}
+  ],
+  "doors": [
+    {"x": 6, "y": 2,   "wall": "vertical"},
+    {"x": 8, "y": 4,   "wall": "horizontal"},
+    {"x": 5, "y": 5.5, "wall": "vertical"}
+  ],
+  "camera_path": [[1, 2], [5, 2], [8, 2], [8, 5.5], [2.5, 5.5]]
+}
