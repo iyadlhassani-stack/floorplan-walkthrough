@@ -90,3 +90,11 @@ def get_video(job_id: str):
     if path is None:
         raise HTTPException(status_code=409, detail=f"la vidéo n'est pas prête (état : {status['status']})")
     return FileResponse(path, media_type="video/mp4", filename="walkthrough.mp4")
+
+
+# Page web : à déclarer en dernier, sinon elle masquerait les routes de l'API
+from pathlib import Path  # noqa: E402
+
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")

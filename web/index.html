@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>floorplan-walkthrough</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>floorplan-walkthrough</h1>
+    <p class="subtitle">Décris une maison, vérifie le plan, puis génère la visite en vidéo.</p>
+
+    <section>
+      <h2>1. Décris ta maison</h2>
+      <form id="plan-form">
+        <textarea id="description" rows="3" maxlength="500" required
+          placeholder="une maison avec un salon, une cuisine et une chambre"></textarea>
+        <button id="plan-button" type="submit">Générer le plan</button>
+      </form>
+      <p id="plan-status" class="status" role="status"></p>
+    </section>
+
+    <section id="plan-section" hidden>
+      <h2>2. Le plan</h2>
+      <svg id="plan-svg" role="img" aria-label="Plan de la maison vu du dessus"></svg>
+      <p class="legend">
+        <span class="dot start"></span> départ de la caméra
+        <span class="dot end"></span> arrivée
+        <span class="line"></span> trajet
+      </p>
+      <button id="job-button" type="button">Générer la vidéo</button>
+      <p id="job-status" class="status" role="status"></p>
+    </section>
+
+    <section id="video-section" hidden>
+      <h2>3. La visite</h2>
+      <video id="video" controls></video>
+      <p><a id="download" href="#" download="walkthrough.mp4">Télécharger la vidéo</a></p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
