@@ -117,9 +117,15 @@ def generate(description):
             print("  -", e)
         # On renvoie au modèle sa réponse et la liste des erreurs
         messages.append({"role": "assistant", "content": raw})
+        reminder = ""
+        if plan and "doors" in plan:
+            # Sans ce rappel, le modèle remplace ses portes au lieu d'en ajouter
+            reminder = ("\nYour current doors are: " + json.dumps(plan["doors"])
+                        + "\nKeep ALL of these doors, and add the missing ones.")
         messages.append({
             "role": "user",
             "content": "The plan is invalid:\n- " + "\n- ".join(errors)
+                       + reminder
                        + "\nFix these problems and return the complete JSON again.",
         })
     return None
