@@ -22,11 +22,20 @@ scene.camera = cam
 # Un "keyframe" (position + orientation) par point du trajet
 pts = plan["camera_path"]
 frame = 1
+prev_angle = None
 for i, (px, py) in enumerate(pts):
     j = min(i, len(pts) - 2)  # segment qui part de ce point
     dx = pts[j + 1][0] - pts[j][0]
     dy = pts[j + 1][1] - pts[j][1]
     angle = math.atan2(dy, dx)
+
+    # Éviter les tours complets : on choisit l'angle équivalent le plus proche du précédent
+    if prev_angle is not None:
+        while angle - prev_angle > math.pi:
+            angle -= 2 * math.pi
+        while angle - prev_angle < -math.pi:
+            angle += 2 * math.pi
+    prev_angle = angle
 
     cam.location = (px, py, EYE)
     cam.rotation_euler = (math.pi / 2, 0, angle - math.pi / 2)
@@ -35,7 +44,7 @@ for i, (px, py) in enumerate(pts):
 
     if i < len(pts) - 1:
         length = math.hypot(dx, dy)
-        frame += round(length / SPEED * FPS)
+        frame += max(1, round(length / SPEED * FPS))
 
 scene.frame_start = 1
 scene.frame_end = frame

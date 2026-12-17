@@ -1,12 +1,14 @@
 """Génère un plan.json à partir d'une description en texte, avec Ollama.
 
-Boucle : le modèle propose un plan -> validate_plan le vérifie -> si erreurs,
-on les renvoie au modèle pour qu'il se corrige (maximum MAX_TRIES essais).
+Boucle : le modèle propose les pièces et les portes -> le code calcule le trajet de caméra
+-> validate_plan vérifie le tout -> si erreurs, on les renvoie au modèle (maximum MAX_TRIES essais).
 """
 import json
+import re
 import sys
 import urllib.request
 
+from camera_path import auto_path
 from room_check import missing_rooms
 from validate_plan import validate
 
@@ -44,27 +46,23 @@ SCHEMA = {
                 "required": ["x", "y", "wall"],
             },
         },
-        "camera_path": {
-            "type": "array",
-            "items": {"type": "array", "items": {"type": "number"}},
-        },
     },
-    "required": ["rooms", "doors", "camera_path"],
+    "required": ["rooms", "doors"],
 }
 
 SYSTEM = """You design simple house floor plans as JSON.
 Rules:
 - Every room is a rectangle: x, y = bottom-left corner, w = width (along x), d = depth (along y), in meters.
 - Rooms must touch each other along a wall but NEVER overlap.
+- Every room must be connected to the rest of the house by at least one door.
 - A door sits exactly on the wall shared by two rooms, at least 0.5 m away from the wall's ends.
   wall = "vertical" for a wall at constant x, "horizontal" for a wall at constant y.
-- camera_path is a list of [x, y] points. It starts inside the first room, goes through every door, and stays inside the rooms.
+- Do not describe a camera path: it is computed automatically.
 
 Example of a valid answer:
 {"rooms": [{"name": "living", "x": 0, "y": 0, "w": 6, "d": 4},
            {"name": "kitchen", "x": 6, "y": 0, "w": 4, "d": 4}],
- "doors": [{"x": 6, "y": 2, "wall": "vertical"}],
- "camera_path": [[1, 2], [5, 2], [8, 2]]}
+ "doors": [{"x": 6, "y": 2, "wall": "vertical"}]}
 """
 
 
@@ -84,6 +82,11 @@ def chat(messages):
         return json.load(response)["message"]["content"]
 
 
+def without_camera_advice(error):
+    """Le trajet est calculé par le code : on retire les consignes sur camera_path."""
+    return re.split(r" et fais passer camera_path.*", error)[0]
+
+
 def check(raw, description):
     """Renvoie (plan, erreurs) pour une réponse brute du modèle."""
     try:
@@ -92,7 +95,9 @@ def check(raw, description):
         return None, [f"JSON illisible : {e}"]
     plan = {"wall_height": 2.7, "wall_thickness": 0.15, **plan}
     try:
-        return plan, validate(plan) + missing_rooms(description, plan)
+        plan["camera_path"] = auto_path(plan)
+        errors = validate(plan) + missing_rooms(description, plan)
+        return plan, [without_camera_advice(e) for e in errors]
     except Exception as e:  # valeurs de mauvais type, etc.
         return plan, [f"plan inexploitable : {e}"]
 

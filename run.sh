@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Pipeline : plan.json -> maison 3D -> portes -> caméra -> couleurs -> vidéo
+# Pipeline : plan.json -> validation -> maison 3D -> portes -> caméra -> couleurs -> vidéo
 set -e
 BLENDER="${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}"
 
+# --python-exit-code 1 : si un script Python plante, on s'arrête (sinon Blender dit "OK")
+run_blender() { "$BLENDER" --background --python-exit-code 1 --python "$1"; }
+
 python3 validate_plan.py plan.json
-$BLENDER --background --python build_house.py
-$BLENDER --background --python doors.py
-$BLENDER --background --python add_camera.py
-$BLENDER --background --python style.py
+run_blender build_house.py
+run_blender doors.py
+run_blender add_camera.py
+run_blender style.py
 rm -rf frames
-$BLENDER --background --python render_video.py
+run_blender render_video.py
 
 # Si Blender a écrit des PNG, on les assemble en MP4
 if [ -d frames ]; then
