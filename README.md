@@ -1,55 +1,71 @@
 # floorplan-walkthrough
 
-Generate a 3D house and a video walkthrough from a text description or a JSON floor plan, with a scripted Blender pipeline. Free and local: no paid AI service needed.
+Describe a house in plain text, get a floor plan, and render a video walkthrough of it. A local text-to-3D-tour pipeline built with a small LLM, Blender and FastAPI. Free, no paid AI service.
 
 ![demo](demo.gif)
 
-## Pipeline
+## Screenshots
+
+![Plan preview](docs/plan.png)
+
+![Rendered walkthrough](docs/video.png)
+
+## How it works
 
 ```
-"a house with a living room, a kitchen and a bedroom"
-        |
-        v   generate_plan.py   (local LLM via Ollama + validate-and-repair loop)
-   plan.json
-        |
-        v   run.sh
-validate_plan -> build_house -> doors -> add_camera -> style -> render_video -> walkthrough.mp4
+text description
+   |  generate_plan.py   local LLM (Ollama) + validate-and-repair loop
+   v
+floor plan (rooms + doors) ---> camera path computed by code
+   |  run.sh
+   v
+validate -> build house -> cut doors -> animate camera -> style -> render -> ffmpeg
+   v
+walkthrough.mp4
 ```
 
 | Step | Script | What it does |
 |------|--------|--------------|
-| 0 | `generate_plan.py` | Turns a text description into `rooms` and `doors` with a small local LLM, then loops: generate, validate, send the errors back to the model, retry (4 tries max) |
-| 1 | `validate_plan.py` | Checks the plan: no overlapping rooms, doors on real walls, every room visited by the camera, no wall crossed without a door |
-| 2 | `build_house.py` | Builds a floor and 4 walls per room in Blender (`bpy`) |
-| 3 | `doors.py` | Cuts door openings with Boolean modifiers |
-| 4 | `camera_path.py` / `add_camera.py` | Computes a tour of all rooms through the doors (depth-first search), then animates a camera at eye height (1.5 m, 1.5 m/s) |
-| 5 | `style.py` | Wide-angle lens, colors, sky background |
-| 6 | `render_video.py` | Renders the animation (Workbench engine) and `ffmpeg` assembles the MP4 |
+| 0 | `generate_plan.py` | Small local LLM turns a description into `rooms` and `doors`, then loops: generate, validate, send the errors back, retry (4 tries max) |
+| 1 | `validate_plan.py` | Rooms do not overlap, doors sit on real walls, the camera visits every room and only crosses walls through doors |
+| 2 | `build_house.py` | A floor and 4 walls per room in Blender (`bpy`) |
+| 3 | `doors.py` | Door openings cut with Boolean modifiers |
+| 4 | `camera_path.py`, `add_camera.py` | A tour of all rooms through the doors (depth-first search), animated at eye height (1.5 m, 1.5 m/s) |
+| 5 | `style.py` | Wide-angle lens, colors, sky |
+| 6 | `render_video.py` | Workbench render, `ffmpeg` assembles the MP4 |
 
 ## Requirements
 
-- [Blender](https://www.blender.org/download/) (tested with 5.3)
-- `ffmpeg`
-- Python 3
-- For text generation only: [Ollama](https://ollama.com) and a small model (`ollama pull qwen2.5:3b`)
+- Python 3 and `pip install -r requirements.txt`
+- [Blender](https://www.blender.org/download/) (tested with 5.3) and `ffmpeg`
+- [Ollama](https://ollama.com) with a small model: `ollama pull qwen2.5:3b`
 
-## Run it
-
-From the example plan:
+## Run the web app
 
 ```
-./run.sh
+uvicorn api:app
 ```
 
-From a text description:
+Open http://127.0.0.1:8000/, describe a house, check the plan preview, then generate the video. Set `BLENDER=/path/to/blender` if Blender is not in `/Applications`.
+
+## Run from the command line
 
 ```
 python3 generate_plan.py "a house with a living room, a kitchen and a bedroom"
 cp plan_generated.json plan.json
-./run.sh
+./run.sh            # or: ./run.sh some_folder   (work in another folder)
 ```
 
-Set `BLENDER=/path/to/blender` if Blender is not in `/Applications`. The output is `walkthrough.mp4`.
+## API
+
+| Route | What it does |
+|-------|--------------|
+| `POST /plans` | `{"description": "..."}` returns a validated plan (10 to 60 s) |
+| `POST /jobs` | `{"plan": {...}}` validates the plan, queues a render, returns an `id` right away (202) |
+| `GET /jobs/{id}` | `queued`, `running`, `done` or `failed` (with the end of the log) |
+| `GET /jobs/{id}/video` | The MP4 once the job is `done` |
+
+Renders run one at a time in the background. Each job has its own folder in `jobs/` with a `status.json`, so the state survives a server restart (jobs interrupted by a restart are marked as failed).
 
 ## Plan format
 
@@ -63,34 +79,42 @@ Set `BLENDER=/path/to/blender` if Blender is not in `/Applications`. The output 
 }
 ```
 
-Rooms are rectangles in meters (`x`, `y` = bottom-left corner, `w` along x, `d` along y). A door sits on a wall shared by two rooms (`vertical` = wall at constant x). `camera_path` can be written by hand, or computed with `python3 camera_path.py plan.json`.
+Rooms are rectangles in meters (`x`, `y` = bottom-left corner). A door sits on a wall shared by two rooms (`vertical` = wall at constant x). `camera_path` is optional: it is computed automatically when missing.
 
 ## How the text generation stays reliable
 
 A 3B-parameter model cannot be trusted to produce a correct floor plan, so the pipeline does not trust it:
 
-1. The model's output is forced into a JSON schema (rooms and doors only).
-2. The code computes the camera path, so the model does not have to do spatial reasoning for it.
-3. `validate_plan.py` checks the geometry, and `room_check.py` checks that the rooms asked for in the description are present.
-4. Errors are sent back to the model with the exact fix to apply (door coordinates, missing room), for up to 4 tries. If it still fails, the script stops instead of producing a broken video.
+1. The output is forced into a JSON schema (rooms and doors only).
+2. The code computes the camera path, so the model does not need spatial reasoning for it.
+3. `validate_plan.py` checks the geometry and `room_check.py` checks that the rooms asked for in the description are present.
+4. Errors go back to the model with the exact fix and the current doors (without that reminder, the model replaced its doors instead of adding one). After 4 failed tries the request ends with a clear error instead of a broken video.
+
+## Security notes
+
+- The plan preview is drawn with `textContent`, never `innerHTML`: room names come from an LLM and are treated as untrusted text.
+- Job ids are random 32-character hex strings and are checked before touching the file system.
+- Plans are limited in size, and every plan is validated before a render starts.
+- There is no authentication or rate limiting: this is meant to run locally, not to be exposed on the internet.
 
 ## Tests
 
 ```
-pip install pytest
 pytest -q
 ```
+
+The API tests replace the model and the renderer with fakes, so they need neither Ollama nor Blender.
 
 ## Limitations
 
 - Rooms are axis-aligned rectangles.
 - The room check only knows a fixed vocabulary (living room, kitchen, bedroom, bathroom, office, terrace, garage, hallway, dining room) in French and English.
-- Validation guarantees a consistent plan, not a good-looking one (room proportions, layout quality).
+- Validation guarantees a consistent plan, not a good-looking one.
 - A 3B model sometimes fails after 4 tries; a larger model works better but needs more RAM.
-- Flat-colored Workbench rendering: no furniture, no textures, no lighting.
+- Flat-colored Workbench rendering: no furniture, no textures.
 
 ## Ideas for next steps
 
-- Furniture and materials, with a more realistic render engine
-- Read the plan from an image
-- A web interface: text box, 2D plan preview, video player
+- Show the model's attempts and errors in the web page
+- A plan editor (drag rooms, live validation)
+- Furniture and a more realistic render engine
