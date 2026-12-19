@@ -4,6 +4,7 @@ Boucle : le modèle propose les pièces et les portes -> le code calcule le traj
 -> validate_plan vérifie le tout -> si erreurs, on les renvoie au modèle (maximum MAX_TRIES essais).
 """
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -13,8 +14,8 @@ from room_check import missing_rooms
 from validate_plan import validate
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL = "qwen2.5:3b"
-MAX_TRIES = 4
+MODEL = os.environ.get("PLAN_MODEL", "qwen2.5:3b")
+MAX_TRIES = int(os.environ.get("PLAN_MAX_TRIES", "4"))
 
 # Schéma : le modèle ne peut produire que ces champs et ces types
 SCHEMA = {
@@ -84,7 +85,7 @@ def chat(messages):
 
 def without_camera_advice(error):
     """Le trajet est calculé par le code : on retire les consignes sur camera_path."""
-    return re.split(r" et fais passer camera_path.*", error)[0]
+    return re.split(r"(?: et|;) fais passer camera_path.*", error)[0]
 
 
 def check(raw, description):
@@ -94,6 +95,10 @@ def check(raw, description):
     except json.JSONDecodeError as e:
         return None, [f"JSON illisible : {e}"]
     plan = {"wall_height": 2.7, "wall_thickness": 0.15, **plan}
+    if isinstance(plan.get("rooms"), list):
+        for room in plan["rooms"]:
+            if isinstance(room, dict) and isinstance(room.get("name"), str):
+                room["name"] = room["name"].replace("_", " ")
     try:
         plan["camera_path"] = auto_path(plan)
         errors = validate(plan) + missing_rooms(description, plan)
@@ -102,7 +107,7 @@ def check(raw, description):
         return plan, [f"plan inexploitable : {e}"]
 
 
-def generate(description):
+def generate(description, trace=None):
     messages = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": description},
@@ -111,6 +116,8 @@ def generate(description):
         raw = chat(messages)
         plan, errors = check(raw, description)
         print(f"Essai {attempt}/{MAX_TRIES} :", "OK" if not errors else f"{len(errors)} erreur(s)")
+        if trace is not None:
+            trace.append({"attempt": attempt, "errors": errors})
         if not errors:
             return plan
         for e in errors:

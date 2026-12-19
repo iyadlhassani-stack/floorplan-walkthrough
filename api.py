@@ -41,15 +41,17 @@ def health():
 def create_plan(request: PlanRequest):
     """Génère un plan à partir d'une description (peut prendre 10 à 60 secondes)."""
     try:
-        plan = generate_plan.generate(request.description)
+        attempts = []
+        plan = generate_plan.generate(request.description, attempts)
     except urllib.error.URLError:
         raise HTTPException(status_code=503, detail="Ollama ne répond pas. Lance l'app Ollama puis réessaie.")
     if plan is None:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Aucun plan valide après {generate_plan.MAX_TRIES} essais. Reformule ta description.",
-        )
-    return {"plan": plan}
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=422, content={
+            "detail": f"Aucun plan valide après {generate_plan.MAX_TRIES} essais. Reformule ta description.",
+            "attempts": attempts,
+        })
+    return {"plan": plan, "attempts": attempts}
 
 
 @app.post("/jobs", status_code=202)

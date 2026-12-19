@@ -65,3 +65,11 @@ video { width: 100%; border-radius: 8px; background: #000; }
 .dot.start { background: #2f9e44; }
 .dot.end { background: #d9480f; }
 .line { display: inline-block; width: 22px; border-top: 3px dashed #1c7ed6; margin: 0 4px 3px 12px; }
+
+#attempts-box { margin-top: 0.5rem; font-size: 0.9rem; }
+#attempts-box summary { cursor: pointer; }
+#attempts { padding-left: 1.2rem; }
+#attempts li { margin: 0.4rem 0; }
+#attempts li.bad strong { color: #c92a2a; }
+#attempts li.good strong { color: #2b8a3e; }
+#attempts li div { color: #495057; }

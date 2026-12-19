@@ -20,7 +20,9 @@ async function api(path, options) {
     if (Array.isArray(detail)) {
       message = detail.map((d) => (typeof d === "string" ? d : d.msg || JSON.stringify(d))).join(" ; ");
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.attempts = data && data.attempts;
+    throw error;
   }
   return data;
 }
@@ -90,6 +92,33 @@ function drawPlan(plan) {
   }
 }
 
+function showAttempts(attempts) {
+  const list = $("attempts");
+  list.replaceChildren();
+  for (const a of attempts) {
+    const item = document.createElement("li");
+    item.className = a.errors.length ? "bad" : "good";
+    const title = document.createElement("strong");
+    title.textContent = a.errors.length
+      ? `Essai ${a.attempt} : ${a.errors.length} erreur(s)`
+      : `Essai ${a.attempt} : plan valide`;
+    item.appendChild(title);
+    for (const message of a.errors) {
+      const line = document.createElement("div");
+      line.textContent = message;
+      item.appendChild(line);
+    }
+    list.appendChild(item);
+  }
+  const failed = attempts.length > 0 && attempts[attempts.length - 1].errors.length > 0;
+  $("attempts-summary").textContent = failed
+    ? `Échec après ${attempts.length} essais : voir pourquoi`
+    : attempts.length === 1
+      ? "Réussi du premier coup"
+      : `Le modèle a eu besoin de ${attempts.length} essais`;
+  $("attempts-box").hidden = attempts.length === 0;
+}
+
 // --- Étape 1 : description -> plan ---
 
 $("plan-form").addEventListener("submit", async (event) => {
@@ -102,9 +131,11 @@ $("plan-form").addEventListener("submit", async (event) => {
   stopPolling();
   $("plan-button").disabled = true;
   $("video-section").hidden = true;
+  $("attempts-box").hidden = true;
   setStatus($("plan-status"), "Le modèle réfléchit… (10 à 60 secondes)");
   try {
     const data = await api("/plans", postJson({ description }));
+    showAttempts(data.attempts || []);
     currentPlan = data.plan;
     drawPlan(currentPlan);
     $("plan-section").hidden = false;
@@ -113,6 +144,7 @@ $("plan-form").addEventListener("submit", async (event) => {
     setStatus($("plan-status"),
       `Plan prêt : ${currentPlan.rooms.length} pièces, ${currentPlan.doors.length} portes.`, "ok");
   } catch (error) {
+    showAttempts(error.attempts || []);
     $("plan-section").hidden = true;
     setStatus($("plan-status"), error.message, "error");
   } finally {
