@@ -75,3 +75,6 @@ video { width: 100%; border-radius: 8px; background: #000; }
 #attempts li div { color: #495057; }
 
 #attempts li.wait { color: #868e96; font-style: italic; }
+
+.mini { display: block; width: 100%; max-width: 260px; height: auto; margin: 0.3rem 0;
+        background: #fbfaf7; border: 1px solid #dee2e6; border-radius: 6px; }

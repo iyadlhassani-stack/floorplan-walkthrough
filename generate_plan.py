@@ -67,14 +67,14 @@ Example of a valid answer:
 """
 
 
-def chat(messages):
+def chat(messages, temperature=0.2):
     """Envoie la conversation à Ollama et renvoie le texte de la réponse."""
     body = json.dumps({
         "model": MODEL,
         "messages": messages,
         "format": SCHEMA,
         "stream": False,
-        "options": {"temperature": 0.2},
+        "options": {"temperature": temperature},
     }).encode()
     req = urllib.request.Request(
         OLLAMA_URL, data=body, headers={"Content-Type": "application/json"}
@@ -107,17 +107,22 @@ def check(raw, description):
         return plan, [f"plan inexploitable : {e}"]
 
 
+def temperature_for(attempt):
+    """0,2 au premier essai, puis +0,15 à chaque échec (plafonné à 0,9) pour faire explorer le modèle."""
+    return round(min(0.2 + 0.15 * (attempt - 1), 0.9), 2)
+
+
 def generate(description, trace=None):
     messages = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": description},
     ]
     for attempt in range(1, MAX_TRIES + 1):
-        raw = chat(messages)
+        raw = chat(messages, temperature=temperature_for(attempt))
         plan, errors = check(raw, description)
         print(f"Essai {attempt}/{MAX_TRIES} :", "OK" if not errors else f"{len(errors)} erreur(s)")
         if trace is not None:
-            trace.append({"attempt": attempt, "errors": errors})
+            trace.append({"attempt": attempt, "errors": errors, "plan": plan})
         if not errors:
             return plan
         for e in errors:

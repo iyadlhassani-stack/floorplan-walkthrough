@@ -41,7 +41,7 @@ def test_health():
 
 
 def test_create_plan(monkeypatch):
-    monkeypatch.setattr(generate_plan, "chat", lambda messages: json.dumps(GOOD))
+    monkeypatch.setattr(generate_plan, "chat", lambda messages, temperature=0.2: json.dumps(GOOD))
     state = wait_for_plan(start())
     assert state["status"] == "done"
     assert len(state["plan"]["rooms"]) == 3
@@ -59,7 +59,7 @@ def test_unknown_plan_is_404():
 
 def test_model_never_gives_a_valid_plan(monkeypatch):
     bad = {"rooms": ROOMS, "doors": []}   # aucune porte
-    monkeypatch.setattr(generate_plan, "chat", lambda messages: json.dumps(bad))
+    monkeypatch.setattr(generate_plan, "chat", lambda messages, temperature=0.2: json.dumps(bad))
     state = wait_for_plan(start())
     assert state["status"] == "failed"
     assert "Aucun plan valide" in state["error"]
@@ -69,7 +69,7 @@ def test_model_never_gives_a_valid_plan(monkeypatch):
 
 def test_attempts_show_the_repair(monkeypatch):
     answers = [json.dumps({"rooms": ROOMS, "doors": []}), json.dumps(GOOD)]
-    monkeypatch.setattr(generate_plan, "chat", lambda messages: answers.pop(0))
+    monkeypatch.setattr(generate_plan, "chat", lambda messages, temperature=0.2: answers.pop(0))
     state = wait_for_plan(start())
     assert state["status"] == "done"
     assert len(state["attempts"]) == 2
@@ -77,9 +77,15 @@ def test_attempts_show_the_repair(monkeypatch):
 
 
 def test_ollama_is_down(monkeypatch):
-    def down(messages):
+    def down(messages, temperature=0.2):
         raise urllib.error.URLError("connection refused")
     monkeypatch.setattr(generate_plan, "chat", down)
     state = wait_for_plan(start())
     assert state["status"] == "failed"
     assert "Ollama" in state["error"]
+
+
+def test_each_attempt_keeps_the_proposed_plan(monkeypatch):
+    monkeypatch.setattr(generate_plan, "chat", lambda messages, temperature=0.2: json.dumps(GOOD))
+    state = wait_for_plan(start())
+    assert len(state["attempts"][0]["plan"]["rooms"]) == 3

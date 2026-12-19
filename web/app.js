@@ -99,6 +99,63 @@ function stopPlanPolling() {
   planPollTimer = null;
 }
 
+// Indices (à partir de 0) des portes que les erreurs désignent : "porte 3 en (4, 2) : ..."
+function badDoorIndexes(errors) {
+  const bad = new Set();
+  for (const message of errors) {
+    const match = /^porte (\d+) /.exec(message);
+    if (match) bad.add(Number(match[1]) - 1);
+  }
+  return bad;
+}
+
+// Dessin réduit du plan proposé par le modèle à un essai. Rien ne garantit que ses valeurs
+// soient des nombres : on vérifie tout avant de dessiner.
+function miniPlan(plan, badDoors) {
+  const isNum = (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1000;
+  const rooms = (Array.isArray(plan.rooms) ? plan.rooms : []).slice(0, 20)
+    .filter((r) => r && isNum(r.x) && isNum(r.y) && isNum(r.w) && isNum(r.d) && r.w > 0 && r.d > 0);
+  if (rooms.length === 0) return null;
+  const doors = (Array.isArray(plan.doors) ? plan.doors : []).slice(0, 40);
+
+  const minX = Math.min(...rooms.map((r) => r.x));
+  const minY = Math.min(...rooms.map((r) => r.y));
+  const maxX = Math.max(...rooms.map((r) => r.x + r.w));
+  const maxY = Math.max(...rooms.map((r) => r.y + r.d));
+  const margin = 0.6;
+  const Y = (y) => maxY + minY - y;
+
+  const svg = svgEl("svg", {
+    class: "mini",
+    viewBox: `${minX - margin} ${minY - margin} ${maxX - minX + 2 * margin} ${maxY - minY + 2 * margin}`,
+    role: "img",
+    "aria-label": "Plan proposé à cet essai",
+  });
+  for (const r of rooms) {
+    svg.appendChild(svgEl("rect", {
+      x: r.x, y: Y(r.y + r.d), width: r.w, height: r.d,
+      fill: "#eef3f0", stroke: "#3b4a45", "stroke-width": 0.1,
+    }));
+    const name = typeof r.name === "string" ? r.name.slice(0, 10) : "?";
+    svg.appendChild(svgEl("text", {
+      x: r.x + r.w / 2, y: Y(r.y + r.d / 2),
+      "text-anchor": "middle", "font-size": 0.4, fill: "#3b4a45",
+    }, name));
+  }
+  doors.forEach((d, i) => {
+    if (!(d && isNum(d.x) && isNum(d.y))) return;
+    const vertical = d.wall === "vertical";
+    const [x1, y1, x2, y2] = vertical
+      ? [d.x, d.y - 0.5, d.x, d.y + 0.5]
+      : [d.x - 0.5, d.y, d.x + 0.5, d.y];
+    svg.appendChild(svgEl("line", {
+      x1, y1: Y(y1), x2, y2: Y(y2),
+      stroke: badDoors.has(i) ? "#e03131" : "#2f9e44", "stroke-width": 0.3,
+    }));
+  });
+  return svg;
+}
+
 // Liste des essais du modèle ; "state" dit si la génération tourne encore ou a échoué
 function showAttempts(attempts, state) {
   const list = $("attempts");
@@ -111,6 +168,8 @@ function showAttempts(attempts, state) {
       ? `Essai ${a.attempt} : ${a.errors.length} erreur(s)`
       : `Essai ${a.attempt} : plan valide`;
     item.appendChild(title);
+    const mini = a.plan ? miniPlan(a.plan, badDoorIndexes(a.errors)) : null;
+    if (mini) item.appendChild(mini);
     for (const message of a.errors) {
       const line = document.createElement("div");
       line.textContent = message;
