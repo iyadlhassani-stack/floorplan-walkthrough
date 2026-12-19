@@ -1,13 +1,14 @@
 """API du projet : décrire une maison en texte -> plan -> rendu vidéo."""
-import urllib.error
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-import generate_plan
 import jobs
+import plan_jobs
 from camera_path import auto_path
 from validate_plan import validate
 
@@ -37,21 +38,19 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/plans")
+@app.post("/plans", status_code=202)
 def create_plan(request: PlanRequest):
-    """Génère un plan à partir d'une description (peut prendre 10 à 60 secondes)."""
-    try:
-        attempts = []
-        plan = generate_plan.generate(request.description, attempts)
-    except urllib.error.URLError:
-        raise HTTPException(status_code=503, detail="Ollama ne répond pas. Lance l'app Ollama puis réessaie.")
-    if plan is None:
-        from fastapi.responses import JSONResponse
-        return JSONResponse(status_code=422, content={
-            "detail": f"Aucun plan valide après {generate_plan.MAX_TRIES} essais. Reformule ta description.",
-            "attempts": attempts,
-        })
-    return {"plan": plan, "attempts": attempts}
+    """Lance la génération d'un plan en arrière-plan. Répond tout de suite avec un identifiant."""
+    return {"id": plan_jobs.start(request.description), "status": "queued"}
+
+
+@app.get("/plans/{plan_id}")
+def get_plan(plan_id: str):
+    """État de la génération : essais du modèle déjà faits, puis le plan ou l'erreur."""
+    state = plan_jobs.read(plan_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="génération introuvable")
+    return state
 
 
 @app.post("/jobs", status_code=202)
@@ -95,8 +94,4 @@ def get_video(job_id: str):
 
 
 # Page web : à déclarer en dernier, sinon elle masquerait les routes de l'API
-from pathlib import Path  # noqa: E402
-
-from fastapi.staticfiles import StaticFiles  # noqa: E402
-
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")

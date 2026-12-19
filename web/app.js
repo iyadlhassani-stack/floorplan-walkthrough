@@ -92,7 +92,15 @@ function drawPlan(plan) {
   }
 }
 
-function showAttempts(attempts) {
+let planPollTimer = null;
+
+function stopPlanPolling() {
+  if (planPollTimer) clearTimeout(planPollTimer);
+  planPollTimer = null;
+}
+
+// Liste des essais du modèle ; "state" dit si la génération tourne encore ou a échoué
+function showAttempts(attempts, state) {
   const list = $("attempts");
   list.replaceChildren();
   for (const a of attempts) {
@@ -110,16 +118,23 @@ function showAttempts(attempts) {
     }
     list.appendChild(item);
   }
-  const failed = attempts.length > 0 && attempts[attempts.length - 1].errors.length > 0;
-  $("attempts-summary").textContent = failed
-    ? `Échec après ${attempts.length} essais : voir pourquoi`
-    : attempts.length === 1
-      ? "Réussi du premier coup"
-      : `Le modèle a eu besoin de ${attempts.length} essais`;
-  $("attempts-box").hidden = attempts.length === 0;
+  if (state.running) {
+    const item = document.createElement("li");
+    item.className = "wait";
+    item.textContent = `Essai ${attempts.length + 1}/${state.max} : le modèle écrit sa réponse…`;
+    list.appendChild(item);
+  }
+  $("attempts-summary").textContent = state.running
+    ? `Le modèle travaille : essai ${attempts.length + 1}/${state.max}`
+    : state.failed
+      ? `Échec après ${attempts.length} essais : voir pourquoi`
+      : attempts.length === 1
+        ? "Réussi du premier coup"
+        : `Le modèle a eu besoin de ${attempts.length} essais`;
+  $("attempts-box").hidden = attempts.length === 0 && !state.running;
 }
 
-// --- Étape 1 : description -> plan ---
+// --- Étape 1 : description -> plan (génération en arrière-plan, essais affichés en direct) ---
 
 $("plan-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -129,13 +144,38 @@ $("plan-form").addEventListener("submit", async (event) => {
     return;
   }
   stopPolling();
+  stopPlanPolling();
   $("plan-button").disabled = true;
   $("video-section").hidden = true;
+  $("plan-section").hidden = true;
   $("attempts-box").hidden = true;
-  setStatus($("plan-status"), "Le modèle réfléchit… (10 à 60 secondes)");
+  $("attempts-box").open = true;
+  setStatus($("plan-status"), "Envoi de la description…");
   try {
-    const data = await api("/plans", postJson({ description }));
-    showAttempts(data.attempts || []);
+    const started = await api("/plans", postJson({ description }));
+    pollPlan(started.id);
+  } catch (error) {
+    $("plan-button").disabled = false;
+    setStatus($("plan-status"), error.message, "error");
+  }
+});
+
+async function pollPlan(planId) {
+  try {
+    const data = await api("/plans/" + planId);
+    const running = data.status === "queued" || data.status === "running";
+    const failed = data.status === "failed";
+    showAttempts(data.attempts, { running, failed, max: data.max_tries });
+    if (running) {
+      setStatus($("plan-status"), "Le modèle réfléchit… regarde ses essais ci-dessous.");
+      planPollTimer = setTimeout(() => pollPlan(planId), 1000);
+      return;
+    }
+    $("plan-button").disabled = false;
+    if (failed) {
+      setStatus($("plan-status"), data.error || "La génération a échoué.", "error");
+      return;
+    }
     currentPlan = data.plan;
     drawPlan(currentPlan);
     $("plan-section").hidden = false;
@@ -144,13 +184,10 @@ $("plan-form").addEventListener("submit", async (event) => {
     setStatus($("plan-status"),
       `Plan prêt : ${currentPlan.rooms.length} pièces, ${currentPlan.doors.length} portes.`, "ok");
   } catch (error) {
-    showAttempts(error.attempts || []);
-    $("plan-section").hidden = true;
-    setStatus($("plan-status"), error.message, "error");
-  } finally {
     $("plan-button").disabled = false;
+    setStatus($("plan-status"), error.message, "error");
   }
-});
+}
 
 // --- Étape 2 : plan -> vidéo (rendu en arrière-plan, on interroge l'état toutes les 2 s) ---
 

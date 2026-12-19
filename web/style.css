@@ -73,3 +73,5 @@ video { width: 100%; border-radius: 8px; background: #000; }
 #attempts li.bad strong { color: #c92a2a; }
 #attempts li.good strong { color: #2b8a3e; }
 #attempts li div { color: #495057; }
+
+#attempts li.wait { color: #868e96; font-style: italic; }

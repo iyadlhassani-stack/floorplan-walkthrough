@@ -1,7 +1,7 @@
 import json
+import time
 import urllib.error
 
-import pytest
 from fastapi.testclient import TestClient
 
 import api
@@ -19,34 +19,67 @@ GOOD = {"rooms": ROOMS, "doors": [{"x": 6, "y": 2, "wall": "vertical"},
 DESCRIPTION = "une maison avec un salon, une cuisine et une chambre"
 
 
+def start(description=DESCRIPTION):
+    response = client.post("/plans", json={"description": description})
+    assert response.status_code == 202
+    return response.json()["id"]
+
+
+def wait_for_plan(plan_id, timeout=10):
+    """Interroge GET /plans/{id} jusqu'à la fin de la génération, comme le fait la page."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        state = client.get(f"/plans/{plan_id}").json()
+        if state["status"] in ("done", "failed"):
+            return state
+        time.sleep(0.05)
+    raise AssertionError("la génération ne se termine pas")
+
+
 def test_health():
     assert client.get("/health").json() == {"status": "ok"}
 
 
 def test_create_plan(monkeypatch):
     monkeypatch.setattr(generate_plan, "chat", lambda messages: json.dumps(GOOD))
-    response = client.post("/plans", json={"description": DESCRIPTION})
-    assert response.status_code == 200
-    plan = response.json()["plan"]
-    assert len(plan["rooms"]) == 3
-    assert len(plan["camera_path"]) >= 2
+    state = wait_for_plan(start())
+    assert state["status"] == "done"
+    assert len(state["plan"]["rooms"]) == 3
+    assert len(state["plan"]["camera_path"]) >= 2
+    assert len(state["attempts"]) == 1 and state["attempts"][0]["errors"] == []
 
 
 def test_description_too_short():
     assert client.post("/plans", json={"description": "a"}).status_code == 422
 
 
+def test_unknown_plan_is_404():
+    assert client.get("/plans/" + "0" * 32).status_code == 404
+
+
 def test_model_never_gives_a_valid_plan(monkeypatch):
     bad = {"rooms": ROOMS, "doors": []}   # aucune porte
     monkeypatch.setattr(generate_plan, "chat", lambda messages: json.dumps(bad))
-    response = client.post("/plans", json={"description": DESCRIPTION})
-    assert response.status_code == 422
-    assert "Aucun plan valide" in response.json()["detail"]
+    state = wait_for_plan(start())
+    assert state["status"] == "failed"
+    assert "Aucun plan valide" in state["error"]
+    assert len(state["attempts"]) == generate_plan.MAX_TRIES
+    assert all(a["errors"] for a in state["attempts"])
+
+
+def test_attempts_show_the_repair(monkeypatch):
+    answers = [json.dumps({"rooms": ROOMS, "doors": []}), json.dumps(GOOD)]
+    monkeypatch.setattr(generate_plan, "chat", lambda messages: answers.pop(0))
+    state = wait_for_plan(start())
+    assert state["status"] == "done"
+    assert len(state["attempts"]) == 2
+    assert state["attempts"][0]["errors"] and state["attempts"][1]["errors"] == []
 
 
 def test_ollama_is_down(monkeypatch):
     def down(messages):
         raise urllib.error.URLError("connection refused")
     monkeypatch.setattr(generate_plan, "chat", down)
-    response = client.post("/plans", json={"description": DESCRIPTION})
-    assert response.status_code == 503
+    state = wait_for_plan(start())
+    assert state["status"] == "failed"
+    assert "Ollama" in state["error"]
