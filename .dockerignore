@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+jobs
+frames
+*.blend
+*.blend1
+*.mp4
+demo.gif
+docs
+plan_generated.json

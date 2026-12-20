@@ -50,6 +50,21 @@ uvicorn api:app
 
 Open http://127.0.0.1:8000/, describe a house, check the plan preview, then generate the video. Set `BLENDER=/path/to/blender` if Blender is not in `/Applications`.
 
+## Run with Docker
+
+```
+docker compose up --build -d
+docker compose exec ollama ollama pull qwen2.5:3b
+```
+
+Open http://127.0.0.1:8000. The compose file starts the app (Python, Blender and ffmpeg in one image) and an Ollama container. The port is bound to `127.0.0.1` because there is no authentication. `PLAN_MODEL` and `PLAN_MAX_TRIES` are passed through from your shell. Rendering uses Mesa's software OpenGL, so no GPU is needed (it is slower).
+
+On macOS, Docker cannot use the GPU, so Ollama in a container is slow. Reuse the Ollama installed on your machine instead:
+
+```
+OLLAMA_URL=http://host.docker.internal:11434/api/chat PLAN_MODEL=qwen2.5:7b PLAN_MAX_TRIES=8 docker compose up --build -d --no-deps app
+```
+
 ## Run from the command line
 
 ```
@@ -113,7 +128,7 @@ Observed on a MacBook M1 with 8 GB of RAM:
 | Model | Result |
 |-------|--------|
 | `qwen2.5:3b` | 3 to 4 rooms: a valid plan within a few tries. 5 rooms (living room, kitchen, bedroom, office, bathroom): no valid plan in 12 tries. It repeats the same mistakes (a bathroom overlapping the bedroom, doors outside the walls). |
-| `qwen2.5:7b` | 5 rooms: a valid plan within 8 tries. About 5 GB of RAM, slower per try. |
+| `qwen2.5:7b` | 5 rooms: a valid plan within 8 tries (2 tries on the last run). About 5 GB of RAM, slower per try. |
 
 More tries do not help a model that makes the same geometric mistake every time. Close other heavy apps before using the 7B model on 8 GB.
 

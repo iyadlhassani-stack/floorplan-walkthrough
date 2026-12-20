@@ -13,7 +13,7 @@ from camera_path import auto_path
 from room_check import missing_rooms
 from validate_plan import validate
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
 MODEL = os.environ.get("PLAN_MODEL", "qwen2.5:3b")
 MAX_TRIES = int(os.environ.get("PLAN_MAX_TRIES", "4"))
 
