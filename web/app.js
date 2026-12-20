@@ -99,12 +99,12 @@ function stopPlanPolling() {
   planPollTimer = null;
 }
 
-// Indices (à partir de 0) des portes que les erreurs désignent : "porte 3 en (4, 2) : ..."
+// Indices des portes que les erreurs désignent ("porte 3 en (4, 2) : ..." : validate_plan compte depuis 0)
 function badDoorIndexes(errors) {
   const bad = new Set();
   for (const message of errors) {
     const match = /^porte (\d+) /.exec(message);
-    if (match) bad.add(Number(match[1]) - 1);
+    if (match) bad.add(Number(match[1]));
   }
   return bad;
 }
